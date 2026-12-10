@@ -35,7 +35,7 @@ bool is_weighted_engine(std::string_view name)
 
 bool is_mvvlva_engine(std::string_view name)
 {
-    return name == "mvvlva" || name == "mvvlva-exposure"
+    return name == "mvvlva" || name == "mvvlva-exposure" || name == "mvvlva-exposure-solver"
         || name == "mvvlva-pruned" || name == "mvvlva-solid-only"
         || name == "mvvlva-solid" || name == "solid";
 }
@@ -57,6 +57,7 @@ void print_usage(std::ostream &out)
         << "  zero-capture-check-pw  capture/check ordering with progressive widening\n"
         << "  mvvlva             MVV-LVA ordering with progressive widening\n"
         << "  mvvlva-exposure    MVV-LVA with local exposure and promotion scoring\n"
+        << "  mvvlva-exposure-solver  exposure with MCTS-Solver proofs\n"
         << "  mvvlva-pruned      exposure with optional timeline move pruning\n"
         << "  mvvlva-solid-only  exposure with solid-check pre-pruning\n"
         << "  mvvlva-solid       legacy optional-move pruning experiment\n"
@@ -259,6 +260,10 @@ int main(int argc, const char *argv[])
     {
         if(engine_name == "mvvlva")
             selected_engine = std::make_unique<mvvlva_engine>(
+                std::make_unique<stdio_handler>(), options.seed,
+                options.progressive_widening_constant, options.progressive_widening_alpha);
+        else if(engine_name == "mvvlva-exposure-solver")
+            selected_engine = std::make_unique<mvvlva_exposure_solver_engine>(
                 std::make_unique<stdio_handler>(), options.seed,
                 options.progressive_widening_constant, options.progressive_widening_alpha);
         else

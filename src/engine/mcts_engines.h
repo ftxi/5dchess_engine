@@ -9,6 +9,7 @@
 #include "backpropagation.h"
 #include "selection_policy.h"
 #include "rollout_policy.h"
+#include "mcts_solver.h"
 
 inline constexpr int default_mcts_rollout_max_actions = 200;
 
@@ -169,6 +170,12 @@ public:
             {}, {}, {}, std::move(io)) {}
 };
 
+template<capture_ordering Captures>
+std::optional<move_score_table> build_exposure_score_table(const HC_info &info, std::stop_token stop)
+{
+    return move_evaluator(info, capture_check_weights, Captures).build_score_table(stop);
+}
+
 class mvvlva_exposure_engine final : public zero_capture_pw_mcts_engine
 {
 public:
@@ -182,14 +189,51 @@ public:
             {}, progressive_widening_tree_policy<scored_HC_ordering>{
                 seed, widening_constant, widening_alpha,
                 captures == capture_ordering::solid
-                    ? +[](const HC_info &info, std::stop_token stop) {
-                        return move_evaluator(info, capture_check_weights,
-                            capture_ordering::solid).build_score_table(stop);
-                    }
-                    : +[](const HC_info &info, std::stop_token stop) {
-                        return move_evaluator(info, capture_check_weights,
-                            capture_ordering::mvvlva_exposure).build_score_table(stop);
-                    }, {}, options},
+                    ? build_exposure_score_table<capture_ordering::solid>
+                    : build_exposure_score_table<capture_ordering::mvvlva_exposure>, {}, options},
+            {}, {}, {}, std::move(io)) {}
+};
+
+struct mcts_solver_observer : mcts_observer
+{
+    using mcts_observer::watch;
+
+    template<class Node>
+    void watch(const event::bestmove_selected<Node> &ev)
+    {
+        mcts_observer::watch(ev);
+        output += "\nmcts_solver root_outcome=";
+        using enum mcts_proof;
+        switch(mcts_solver_detail::proof_of(ev.root))
+        {
+        case UNKNOWN: output += "unknown"; break;
+        case PROVEN_WHITE_WIN: output += "white_win"; break;
+        case PROVEN_BLACK_WIN: output += "black_win"; break;
+        case PROVEN_DRAW: output += "draw"; break;
+        }
+    }
+};
+
+using zero_capture_pw_solver_engine = basic_mcts_engine<
+    mcts_solver_tree_policy<scored_HC_ordering>,
+    zero_default_policy,
+    mcts_solver_backpropagation,
+    mcts_solver_selection,
+    mcts_solver_observer
+>;
+
+class mvvlva_exposure_solver_engine final : public zero_capture_pw_solver_engine
+{
+public:
+    mvvlva_exposure_solver_engine(
+        std::unique_ptr<io_handler> io,
+        std::optional<std::uint32_t> seed = std::nullopt,
+        double widening_constant = default_progressive_widening_constant,
+        double widening_alpha = default_progressive_widening_alpha)
+        : zero_capture_pw_solver_engine(
+            {}, mcts_solver_tree_policy<scored_HC_ordering>{
+                seed, widening_constant, widening_alpha,
+                build_exposure_score_table<capture_ordering::mvvlva_exposure>},
             {}, {}, {}, std::move(io)) {}
 };
 

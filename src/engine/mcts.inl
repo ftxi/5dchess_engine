@@ -70,9 +70,12 @@ basic_mcts_engine<TP, DP, BP, SP, Observer>::find_best_move(
     if constexpr(requires { tree_policy.get_hc_build_options(); })
         search_options.build_options = tree_policy.get_hc_build_options();
     root = node_t::make_root(*get_current_state(), {}, search_options);
+    using result_type = typename DP::result_type;
     std::size_t iteration_count = 0;
     while(true)
     {
+        if constexpr(requires { tree_policy.is_solved(root.get()); })
+            if(tree_policy.is_solved(root.get())) break;
         if(stop_token.stop_requested())
         {
             watch_event(observer, event::search_aborted{
@@ -108,6 +111,22 @@ basic_mcts_engine<TP, DP, BP, SP, Observer>::find_best_move(
             });
             break;
         }
+        if constexpr(requires { tree_policy.is_solved(node); })
+        {
+            if(tree_policy.is_solved(node))
+            {
+                // Expansion may have completed a proof without an evaluation.
+                const std::optional<result_type> no_reward;
+                watch_event(observer, event::iteration_completed{
+                    .iteration = iteration_count,
+                    .node = node,
+                    .ceiling_node = static_cast<node_t *>(nullptr),
+                    .reward = no_reward
+                });
+                ++iteration_count;
+                continue;
+            }
+        }
         node_t *ceiling_node = tree_policy.complete_to_ceiling(
             node,
             stop_token,
@@ -129,7 +148,7 @@ basic_mcts_engine<TP, DP, BP, SP, Observer>::find_best_move(
             break;
         }
         assert(ceiling_node->is_ceiling());
-        std::optional<typename DP::result_type> result = default_policy.evaluate(
+        std::optional<result_type> result = default_policy.evaluate(
             detail::state_at_ceiling(*ceiling_node),
             stop_token,
             observer);
@@ -162,6 +181,7 @@ basic_mcts_engine<TP, DP, BP, SP, Observer>::find_best_move(
     watch_event(observer, event::bestmove_selected{
         .iteration = iteration_count,
         .duration = std::chrono::steady_clock::now() - time_search_start,
+        .root = root.get(),
         .selected_ceiling = best_node
     });
     if constexpr(requires { observer.report(); })

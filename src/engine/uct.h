@@ -43,8 +43,8 @@ Node *action_root(Node *node)
     return node;
 }
 
-template<class Node>
-Node *best_uct_child(Node *node)
+template<class Node, class Eligible>
+Node *best_uct_child(Node *node, Eligible eligible)
 {
     Node *best = nullptr;
     const bool maximizing = !node->get_player();
@@ -53,7 +53,7 @@ Node *best_uct_child(Node *node)
     for(auto *child : node->get_children())
     {
         const auto &info = child->get_info();
-        if(!info.registered || info.visits == 0) continue;
+        if(!info.registered || info.visits == 0 || !eligible(child)) continue;
         const float score = uct(info.sum_reward, info.visits,
                                 node->get_info().visits, maximizing);
         if(!best || (maximizing ? score > best_score : score < best_score))
@@ -88,6 +88,11 @@ std::optional<index_t> ordered_search(
     if(stop.stop_requested()) return std::nullopt;
     if(auto *child = node->expand_next(order)) return child->get_i();
     return std::nullopt;
+}
+template<class Node>
+Node *best_uct_child(Node *node)
+{
+    return best_uct_child(node, [](const Node *) { return true; });
 }
 } /* namespace uct_detail */
 

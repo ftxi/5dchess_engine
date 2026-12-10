@@ -169,6 +169,7 @@ struct bestmove_selected
 {
     std::size_t iteration;
     std::chrono::steady_clock::duration duration;
+    const Node *root;
     const Node *selected_ceiling;
 };
 } /* namespace event */

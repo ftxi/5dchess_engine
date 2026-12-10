@@ -1,7 +1,7 @@
 # Engine usage
 
 Available engines include `mcts`, `mcts-weighted`, `zero`, `zero-capture`,
-`zero-capture-check-pw`, `mvvlva`, `mvvlva-exposure`, `mvvlva-pruned`,
+`zero-capture-check-pw`, `mvvlva`, `mvvlva-exposure`, `mvvlva-exposure-solver`, `mvvlva-pruned`,
 `mvvlva-solid-only`, `mvvlva-solid`, `solid`, `linear`, `linear-trained`, `linear-weighted`,
 `flat-ucb`, `flat-ucb-weighted`, and `monkey`. They communicate using the
 [5DUCI protocol](../5duci.md).
@@ -54,6 +54,12 @@ position instead. Setting the limit to zero disables rollout entirely.
 check ordering, zero rollout evaluation, and progressive widening. `mvvlva-exposure`
 also penalizes locally attacked, undefended captures and rewards promotion gain.
 These geometric exposure scores do not establish whether a recapture is legal.
+
+`mvvlva-exposure-solver` uses the same move ordering and supports the same
+`--seed`, `--pw-constant`, and `--pw-alpha` options. It plays a proven winning
+action as soon as it finds one and can also finish early when it proves a draw
+or forced loss. The `mcts_solver root_outcome` info field reports `white_win`,
+`black_win`, `draw`, or `unknown` from the position searched.
 
 The material values used by MVV, exposure, and promotion gain are:
 
