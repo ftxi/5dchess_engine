@@ -39,12 +39,21 @@ from elo import DefaultsHelpArgumentParser
 
 DEPTH_TO_ITERATIONS = 10
 STARTPOS_PGN = '[Board "Standard - Turn Zero"]'
+SEARCH_FIELDS = (
+    "ratio", "pair", "game", "action", "role",
+    "reference_iterations", "reference_elapsed_seconds", "reference_ips",
+    "requested_iterations", "iteration_limit", "cap_ips_ratio", "movetime_cap_ms",
+    "actual_iterations", "elapsed_seconds", "ips", "time_capped", "cpu",
+    "stop_reason", "root_outcome",
+)
 
 
 @dataclass(frozen=True)
 class SearchSample:
     iterations: int
     seconds: float
+    root_outcome: str = ""
+    has_engine_duration: bool = False
 
     @property
     def ips(self) -> float:
@@ -239,20 +248,11 @@ class Experiment:
                 ),
             ).writeheader()
         with self.searches_csv.open("w", newline="") as output:
-            csv.DictWriter(
-                output,
-                fieldnames=(
-                    "ratio", "pair", "game", "action", "role",
-                    "reference_iterations", "reference_elapsed_seconds",
-                    "reference_ips", "requested_iterations", "iteration_limit",
-                    "cap_ips_ratio", "movetime_cap_ms", "actual_iterations",
-                    "elapsed_seconds", "ips", "time_capped", "cpu",
-                ),
-            ).writeheader()
+            csv.DictWriter(output, fieldnames=SEARCH_FIELDS).writeheader()
 
     def record_search(self, row: dict[str, object]) -> None:
         with self.searches_csv.open("a", newline="") as output:
-            writer = csv.DictWriter(output, fieldnames=row.keys())
+            writer = csv.DictWriter(output, fieldnames=SEARCH_FIELDS)
             writer.writerow(row)
             output.flush()
 
@@ -317,7 +317,19 @@ def search_sample(player: autoplay.EngineProcess) -> SearchSample:
         raise autoplay.ProtocolError(
             f"{player.name}: unusable search metrics iterations={iterations}, seconds={seconds}"
         )
-    return SearchSample(iterations, seconds)
+    return SearchSample(iterations, seconds, player.last_solver_root_outcome, bool(seconds_text))
+
+
+def search_stop_reason(sample: SearchSample, cap_ms: int, iteration_limit: int | None = None) -> str:
+    if sample.root_outcome in ("white_win", "black_win", "draw"):
+        return "root_proven"
+    if iteration_limit is not None and sample.iterations >= iteration_limit:
+        return "iteration_limit"
+    # Controller timing includes protocol overhead. Use only the engine's
+    # elapsed search time to infer a stop at the wall-time limit.
+    if sample.has_engine_duration and sample.seconds >= cap_ms / 1000:
+        return "time_cap"
+    return "unknown"
 
 
 def iteration_budget(reference_iterations: int, ratio: float) -> tuple[int, int]:
@@ -730,6 +742,7 @@ async def play_game(
                 if moves:
                     sample = search_sample(target)
                     experiment.add_pair(cpu, sample, reference)
+                    stop_reason = search_stop_reason(sample, cap_ms, iteration_limit)
                     experiment.record_search(
                         {
                             "ratio": ratio,
@@ -747,8 +760,10 @@ async def play_game(
                             "actual_iterations": sample.iterations,
                             "elapsed_seconds": sample.seconds,
                             "ips": sample.ips,
-                            "time_capped": int(sample.iterations < iteration_limit),
+                            "time_capped": int(stop_reason == "time_cap"),
                             "cpu": cpu,
+                            "stop_reason": stop_reason,
+                            "root_outcome": sample.root_outcome,
                         }
                     )
             else:
@@ -782,6 +797,8 @@ async def play_game(
                             "ips": sample.ips,
                             "time_capped": "",
                             "cpu": cpu,
+                            "stop_reason": search_stop_reason(sample, args.baseline_movetime),
+                            "root_outcome": sample.root_outcome,
                         }
                     )
 

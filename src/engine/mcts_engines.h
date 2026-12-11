@@ -214,28 +214,46 @@ struct mcts_solver_observer : mcts_observer
     }
 };
 
-using zero_capture_pw_solver_engine = basic_mcts_engine<
-    mcts_solver_tree_policy<scored_HC_ordering>,
+template<class TP, class NumericalBackup>
+using basic_zero_capture_pw_solver_engine = basic_mcts_engine<
+    TP,
     zero_default_policy,
-    mcts_solver_backpropagation,
+    basic_mcts_solver_backpropagation<NumericalBackup>,
     mcts_solver_selection,
     mcts_solver_observer
 >;
+using zero_capture_pw_solver_engine = basic_zero_capture_pw_solver_engine<
+    mcts_solver_tree_policy<scored_HC_ordering>, sum_backpropagation>;
 
-class mvvlva_exposure_solver_engine final : public zero_capture_pw_solver_engine
+template<class TP, class NumericalBackup>
+class basic_mvvlva_exposure_solver_engine final
+    : public basic_zero_capture_pw_solver_engine<TP, NumericalBackup>
 {
 public:
-    mvvlva_exposure_solver_engine(
+    basic_mvvlva_exposure_solver_engine(
         std::unique_ptr<io_handler> io,
         std::optional<std::uint32_t> seed = std::nullopt,
         double widening_constant = default_progressive_widening_constant,
-        double widening_alpha = default_progressive_widening_alpha)
-        : zero_capture_pw_solver_engine(
-            {}, mcts_solver_tree_policy<scored_HC_ordering>{
+        double widening_alpha = default_progressive_widening_alpha,
+        mcts_solver_search_options options = {})
+        : basic_zero_capture_pw_solver_engine<TP, NumericalBackup>(
+            {}, TP{
                 seed, widening_constant, widening_alpha,
-                build_exposure_score_table<capture_ordering::mvvlva_exposure>},
-            {}, {}, {}, std::move(io)) {}
+                build_exposure_score_table<capture_ordering::mvvlva_exposure>, {options}},
+            {options.amaf}, {}, {}, std::move(io)) {}
 };
+
+using mvvlva_exposure_solver_engine = basic_mvvlva_exposure_solver_engine<
+    mcts_solver_tree_policy<scored_HC_ordering>, sum_backpropagation>;
+using mvvlva_exposure_solver_split_engine = basic_mvvlva_exposure_solver_engine<
+    mcts_solver_completion_tree_policy<scored_HC_ordering>, split_backpropagation<>>;
+using mvvlva_exposure_solver_puct_engine = basic_mvvlva_exposure_solver_engine<
+    mcts_solver_tree_policy<puct_HC_ordering>, sum_backpropagation>;
+using mvvlva_exposure_solver_split_puct_engine = basic_mvvlva_exposure_solver_engine<
+    mcts_solver_completion_tree_policy<puct_HC_ordering>, split_backpropagation<>>;
+using mvvlva_exposure_solver_softmax_engine = basic_mvvlva_exposure_solver_engine<
+    mcts_solver_completion_tree_policy<scored_HC_ordering, mcts_solver_completion_data>,
+    split_backpropagation<softmax_completion_reward>>;
 
 class mcts_weighted_engine final : public weighted_rollout_mcts_engine
 {

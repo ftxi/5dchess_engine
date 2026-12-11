@@ -43,19 +43,23 @@ Node *action_root(Node *node)
     return node;
 }
 
-template<class Node, class Eligible>
-Node *best_uct_child(Node *node, Eligible eligible)
+template<class Node>
+bool registered_and_visited(const Node *node)
+{
+    const auto &info = node->get_info();
+    return info.registered && info.visits != 0;
+}
+
+template<class Node, class Eligible, class Score>
+Node *best_scored_child(Node *node, Eligible eligible, Score score_child)
 {
     Node *best = nullptr;
     const bool maximizing = !node->get_player();
-    float best_score = maximizing ? -std::numeric_limits<float>::infinity()
-                                  : std::numeric_limits<float>::infinity();
+    double best_score = 0.0;
     for(auto *child : node->get_children())
     {
-        const auto &info = child->get_info();
-        if(!info.registered || info.visits == 0 || !eligible(child)) continue;
-        const float score = uct(info.sum_reward, info.visits,
-                                node->get_info().visits, maximizing);
+        if(!registered_and_visited(child) || !eligible(child)) continue;
+        const double score = score_child(child, maximizing);
         if(!best || (maximizing ? score > best_score : score < best_score))
         {
             best = child;
@@ -63,6 +67,18 @@ Node *best_uct_child(Node *node, Eligible eligible)
         }
     }
     return best;
+}
+
+template<class Node, class Eligible, class ScoreAdjustment = std::nullptr_t>
+Node *best_uct_child(Node *node, Eligible eligible, ScoreAdjustment adjustment = nullptr)
+{
+    return best_scored_child(node, eligible, [&](const Node *child, bool maximizing) {
+        const auto &info = child->get_info();
+        float score = uct(info.sum_reward, info.visits, node->get_info().visits, maximizing);
+        if constexpr(!std::same_as<ScoreAdjustment, std::nullptr_t>)
+            score += adjustment(child);
+        return score;
+    });
 }
 
 template<class Node, HCOrdering Order>

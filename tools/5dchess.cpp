@@ -25,6 +25,7 @@ struct command_line_options
     double progressive_widening_constant
         = default_progressive_widening_constant;
     double progressive_widening_alpha = default_progressive_widening_alpha;
+    mcts_solver_search_options solver;
 };
 
 bool is_weighted_engine(std::string_view name)
@@ -36,8 +37,14 @@ bool is_weighted_engine(std::string_view name)
 bool is_mvvlva_engine(std::string_view name)
 {
     return name == "mvvlva" || name == "mvvlva-exposure" || name == "mvvlva-exposure-solver"
+        || name == "mvvlva-exposure-solver-split" || name == "mvvlva-exposure-solver-softmax"
         || name == "mvvlva-pruned" || name == "mvvlva-solid-only"
         || name == "mvvlva-solid" || name == "solid";
+}
+
+bool supports_solver_search_options(std::string_view name)
+{
+    return name == "mvvlva-exposure-solver" || name == "mvvlva-exposure-solver-split";
 }
 
 bool supports_rollout_limit(std::string_view name)
@@ -58,6 +65,8 @@ void print_usage(std::ostream &out)
         << "  mvvlva             MVV-LVA ordering with progressive widening\n"
         << "  mvvlva-exposure    MVV-LVA with local exposure and promotion scoring\n"
         << "  mvvlva-exposure-solver  exposure with MCTS-Solver proofs\n"
+        << "  mvvlva-exposure-solver-split    solver with min/max action-completion backup\n"
+        << "  mvvlva-exposure-solver-softmax  solver with softmax action-completion backup\n"
         << "  mvvlva-pruned      exposure with optional timeline move pruning\n"
         << "  mvvlva-solid-only  exposure with solid-check pre-pruning\n"
         << "  mvvlva-solid       legacy optional-move pruning experiment\n"
@@ -78,6 +87,8 @@ void print_usage(std::ostream &out)
            " (default 2)\n"
         << "  --pw-alpha <n>                  widening exponent in (0, 1] for"
            " *-pw engines (default 0.5)\n"
+        << "  --puct-constant <n>             enable PUCT with a positive exploration constant (solver and solver-split)\n"
+        << "  --amaf                          enable within-turn AMAF (solver and solver-split)\n"
         << "  -h, --help                      display this help text and exit\n";
 }
 
@@ -177,12 +188,37 @@ command_line_options parse_options(
                 throw std::invalid_argument("widening alpha exceeds one");
             pw_alpha_seen = true;
         }
+        else if(option == "--puct-constant")
+        {
+            if(!supports_solver_search_options(engine_name) || options.solver.puct_constant > 0.0
+               || ++i >= argc)
+                throw std::invalid_argument("invalid PUCT constant option");
+            options.solver.puct_constant = parse_positive_float(argv[i]);
+        }
+        else if(option == "--amaf")
+        {
+            if(!supports_solver_search_options(engine_name) || options.solver.amaf)
+                throw std::invalid_argument("invalid AMAF option");
+            options.solver.amaf = true;
+        }
         else
         {
             throw std::invalid_argument("unknown option");
         }
     }
     return options;
+}
+
+template<class Engine, class PUCTEngine>
+std::unique_ptr<engine> make_solver_engine(const command_line_options &options)
+{
+    if(options.solver.puct_constant > 0.0)
+        return std::make_unique<PUCTEngine>(std::make_unique<stdio_handler>(), options.seed,
+            options.progressive_widening_constant, options.progressive_widening_alpha,
+            options.solver);
+    return std::make_unique<Engine>(std::make_unique<stdio_handler>(), options.seed,
+        options.progressive_widening_constant, options.progressive_widening_alpha,
+        options.solver);
 }
 }
 
@@ -263,7 +299,13 @@ int main(int argc, const char *argv[])
                 std::make_unique<stdio_handler>(), options.seed,
                 options.progressive_widening_constant, options.progressive_widening_alpha);
         else if(engine_name == "mvvlva-exposure-solver")
-            selected_engine = std::make_unique<mvvlva_exposure_solver_engine>(
+            selected_engine = make_solver_engine<mvvlva_exposure_solver_engine,
+                mvvlva_exposure_solver_puct_engine>(options);
+        else if(engine_name == "mvvlva-exposure-solver-split")
+            selected_engine = make_solver_engine<mvvlva_exposure_solver_split_engine,
+                mvvlva_exposure_solver_split_puct_engine>(options);
+        else if(engine_name == "mvvlva-exposure-solver-softmax")
+            selected_engine = std::make_unique<mvvlva_exposure_solver_softmax_engine>(
                 std::make_unique<stdio_handler>(), options.seed,
                 options.progressive_widening_constant, options.progressive_widening_alpha);
         else

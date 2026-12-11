@@ -32,9 +32,16 @@ iteration ratio, not a wall-time ratio.
 The target also has a safety time cap based on measured target/baseline
 throughput on that worker's CPU. `--cap-factor` defaults to 2; the absolute
 limit is `--max-target-movetime`. Each selected CPU is calibrated before games
-start. Target searches stopped short of their iteration limit have
-`time_capped=1` in `searches.csv`; their playing results concern the capped
-configuration.
+start.
+
+In `searches.csv`, `stop_reason` is `root_proven` when the engine reports a
+solver win or draw and `iteration_limit` when the target completes its
+iteration budget. The matchmaker infers `time_cap` from an elapsed search
+time reported by the engine at or above the requested time limit. This
+inference applies after checking for a proof and the iteration limit. Target
+rows with that inferred reason have `time_capped=1`. Early returns without
+enough information are recorded as `unknown`. The `root_outcome` column
+preserves the solver report when available.
 
 Each sample is two games sharing an opening with target colors reversed.
 They no longer deliberately share engine seeds; the two games still constitute

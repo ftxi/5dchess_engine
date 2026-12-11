@@ -56,6 +56,7 @@ class EngineProcess:
         self.last_engine_stats: dict[str, str] = {}
         self.last_engine_score: str = ""
         self.last_engine_scores: str = ""
+        self.last_solver_root_outcome: str = ""
         self.last_go_seconds: float | None = None
 
     def _record(self, direction: str, line: str) -> None:
@@ -196,6 +197,9 @@ class EngineProcess:
                     stats = dict(token.split("=", 1) for token in line.split()[2:] if "=" in token)
                     self.last_engine_score = stats.get("average", "")
                     self.last_engine_scores = stats.get("detailed", "")
+                elif line.startswith("info mcts_solver "):
+                    stats = dict(token.split("=", 1) for token in line.split()[2:] if "=" in token)
+                    self.last_solver_root_outcome = stats.get("root_outcome", "")
                 elif line.startswith("info flat_ucb_score "):
                     stats = dict(token.split("=", 1) for token in line.split()[2:] if "=" in token)
                     self.last_engine_score = stats.get("score", "")
@@ -243,6 +247,7 @@ class EngineProcess:
         self.last_engine_stats = {}
         self.last_engine_score = ""
         self.last_engine_scores = ""
+        self.last_solver_root_outcome = ""
         self.last_go_seconds = None
         go_started = time.perf_counter()
         go = f"go movetime {movetime_ms}"

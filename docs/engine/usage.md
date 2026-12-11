@@ -1,7 +1,8 @@
 # Engine usage
 
 Available engines include `mcts`, `mcts-weighted`, `zero`, `zero-capture`,
-`zero-capture-check-pw`, `mvvlva`, `mvvlva-exposure`, `mvvlva-exposure-solver`, `mvvlva-pruned`,
+`zero-capture-check-pw`, `mvvlva`, `mvvlva-exposure`, `mvvlva-exposure-solver`,
+`mvvlva-exposure-solver-split`, `mvvlva-exposure-solver-softmax`, `mvvlva-pruned`,
 `mvvlva-solid-only`, `mvvlva-solid`, `solid`, `linear`, `linear-trained`, `linear-weighted`,
 `flat-ucb`, `flat-ucb-weighted`, and `monkey`. They communicate using the
 [5DUCI protocol](../5duci.md).
@@ -58,10 +59,41 @@ These geometric exposure scores do not establish whether a recapture is legal.
 `mvvlva-exposure-solver` uses the same move ordering and supports the same
 `--seed`, `--pw-constant`, and `--pw-alpha` options. It plays a proven winning
 action as soon as it finds one and can also finish early when it proves a draw
-or forced loss. The `mcts_solver root_outcome` info field reports `white_win`,
-`black_win`, `draw`, or `unknown` from the position searched.
+or forced loss. If its visit-based choice leads to a proven loss, it plays a
+proven drawing action when it has found one. The `mcts_solver root_outcome`
+info field reports `white_win`, `black_win`, `draw`, or `unknown` from the
+position searched.
 Reported iteration counts include iterations that stop at a solved node
 during action completion, without evaluating it again.
+
+`mvvlva-exposure-solver-split` blends the sampled mean with the best estimated
+completion of a partial action. White takes the maximum and Black takes the
+minimum. A solver proof supplies the exact win, draw, or loss value to this
+estimate as soon as it is established. `mvvlva-exposure-solver-softmax` uses a
+weighted average that favors better completions for the deciding player, with
+temperature 0.1 on the reward scale. Both blend the two estimates equally and
+use eight zero-valued pseudo-visits for sampled completed-action estimates
+and share the solver's proof rules.
+
+`mvvlva-exposure-solver` and `mvvlva-exposure-solver-split` support two
+independent search options. With neither option, they use ordinary UCT.
+
+- `--puct-constant <n>` enables PUCT with a positive exploration constant.
+  PUCT turns the existing semimove scores into priors, halving relative weight
+  for each 256-point score gap. It normalizes the priors among the registered,
+  visited, unresolved children of each prefix.
+- `--amaf` pools the observed rewards of the same semimove across partial
+  actions from one turn. On revisits, a shared mean with evidence from another
+  prefix is blended into the engine's value estimate with weight `16 / (32 + n)`,
+  where `n` is the child's direct visit count.
+
+Both options affect tree revisits. Progressive widening and legal completion
+use the existing move ordering, and proven outcomes still govern solver
+stopping and final move selection.
+
+```sh
+./build/5dchess mvvlva-exposure-solver-split --seed 42 --puct-constant 2 --amaf
+```
 
 The material values used by MVV, exposure, and promotion gain are:
 
