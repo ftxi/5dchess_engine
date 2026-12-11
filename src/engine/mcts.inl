@@ -70,12 +70,17 @@ basic_mcts_engine<TP, DP, BP, SP, Observer>::find_best_move(
     if constexpr(requires { tree_policy.get_hc_build_options(); })
         search_options.build_options = tree_policy.get_hc_build_options();
     root = node_t::make_root(*get_current_state(), {}, search_options);
+    const auto is_solved = [this](node_t *node) {
+        if constexpr(requires { tree_policy.is_solved(node); })
+            return tree_policy.is_solved(node);
+        else
+            return false;
+    };
     using result_type = typename DP::result_type;
     std::size_t iteration_count = 0;
     while(true)
     {
-        if constexpr(requires { tree_policy.is_solved(root.get()); })
-            if(tree_policy.is_solved(root.get())) break;
+        if(is_solved(root.get())) break;
         if(stop_token.stop_requested())
         {
             watch_event(observer, event::search_aborted{
@@ -111,62 +116,50 @@ basic_mcts_engine<TP, DP, BP, SP, Observer>::find_best_move(
             });
             break;
         }
-        if constexpr(requires { tree_policy.is_solved(node); })
+        node_t *completion = node;
+        if(!is_solved(node))
         {
-            if(tree_policy.is_solved(node))
+            completion = tree_policy.complete_to_ceiling(node, stop_token, observer);
+            if(stop_token.stop_requested())
             {
-                // Expansion may have completed a proof without an evaluation.
-                const std::optional<result_type> no_reward;
-                watch_event(observer, event::iteration_completed{
+                watch_event(observer, event::search_aborted{
                     .iteration = iteration_count,
-                    .node = node,
-                    .ceiling_node = static_cast<node_t *>(nullptr),
-                    .reward = no_reward
+                    .reason = "stop requested during ceiling completion"
                 });
-                ++iteration_count;
-                continue;
+                break;
+            }
+            if(completion == nullptr)
+            {
+                watch_event(observer, event::search_aborted{
+                    .iteration = iteration_count,
+                    .reason = "tree policy could not complete to a ceiling"
+                });
+                break;
             }
         }
-        node_t *ceiling_node = tree_policy.complete_to_ceiling(
-            node,
-            stop_token,
-            observer);
-        if(stop_token.stop_requested())
+        // An established proof consumes the iteration without a new sample.
+        node_t *ceiling_node = is_solved(completion) ? nullptr : completion;
+        std::optional<result_type> result;
+        if(ceiling_node)
         {
-            watch_event(observer, event::search_aborted{
-                .iteration = iteration_count,
-                .reason = "stop requested during ceiling completion"
-            });
-            break;
+            assert(ceiling_node->is_ceiling());
+            result = default_policy.evaluate(
+                detail::state_at_ceiling(*ceiling_node),
+                stop_token,
+                observer);
+            if(!result.has_value())
+            {
+                watch_event(observer, event::search_aborted{
+                    .iteration = iteration_count,
+                    .reason = stop_token.stop_requested()
+                        ? "stop requested during default policy evaluation"
+                        : "default policy returned no result"
+                });
+                break;
+            }
+            // A completed evaluation is committed as one indivisible iteration.
+            backpropagation_policy.backpropagate(ceiling_node, *result, observer);
         }
-        if(ceiling_node == nullptr)
-        {
-            watch_event(observer, event::search_aborted{
-                .iteration = iteration_count,
-                .reason = "tree policy could not complete to a ceiling"
-            });
-            break;
-        }
-        assert(ceiling_node->is_ceiling());
-        std::optional<result_type> result = default_policy.evaluate(
-            detail::state_at_ceiling(*ceiling_node),
-            stop_token,
-            observer);
-        if(!result.has_value())
-        {
-            watch_event(observer, event::search_aborted{
-                .iteration = iteration_count,
-                .reason = stop_token.stop_requested()
-                    ? "stop requested during default policy evaluation"
-                    : "default policy returned no result"
-            });
-            break;
-        }
-        // A completed evaluation is committed as one indivisible iteration.
-        backpropagation_policy.backpropagate(
-            ceiling_node,
-            *result,
-            observer);
         watch_event(observer, event::iteration_completed{
             .iteration = iteration_count,
             .node = node,

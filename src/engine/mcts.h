@@ -210,8 +210,8 @@ concept TreePolicy = requires
     {
         policy.select(node, stop_token, observer)
     } -> std::same_as<tree_node_t<TP> *>;
-    // A non-null result must be a ceiling node. It may remain unignited until
-    // the tree policy later needs to search from it.
+    // A non-null result must be a ceiling node or a solved node recognized by
+    // the policy's optional is_solved method. A ceiling may remain unignited.
     {
         policy.complete_to_ceiling(node, stop_token, observer)
     } -> std::same_as<tree_node_t<TP> *>;

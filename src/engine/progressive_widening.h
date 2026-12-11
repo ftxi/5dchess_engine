@@ -251,13 +251,6 @@ public:
                 }
                 if(!admitted) return node;
                 if(is_solved(admitted)) continue;
-                // A witness branch can already have been visited before
-                // registration. Resume tree search through that branch.
-                if(admitted->get_info().visits)
-                {
-                    node = admitted;
-                    continue;
-                }
                 return admitted;
             }
             else
@@ -277,6 +270,8 @@ public:
         if(!node || stop.stop_requested()) return nullptr;
         while(node && !stop.stop_requested())
         {
+            if constexpr(supports_proofs)
+                if(is_solved(node)) return node;
             if(node->is_ceiling()) return node;
             if(node->get_children().empty())
             {

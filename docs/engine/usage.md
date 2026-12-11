@@ -60,6 +60,8 @@ These geometric exposure scores do not establish whether a recapture is legal.
 action as soon as it finds one and can also finish early when it proves a draw
 or forced loss. The `mcts_solver root_outcome` info field reports `white_win`,
 `black_win`, `draw`, or `unknown` from the position searched.
+Reported iteration counts include iterations that stop at a solved node
+during action completion, without evaluating it again.
 
 The material values used by MVV, exposure, and promotion gain are:
 
