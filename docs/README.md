@@ -51,6 +51,10 @@ For implementation details, read [Core game logic](architecture/core.md) and [Cl
 
 ## Reports
 
+The [checkmate complexity report](checkmate-complexity.md) proves
+coNP-completeness for 8×8 custom positions and includes two annotated
+5DPGN examples showing how the order of new timelines affects checkmate.
+
 Browse [experimental reports](reports/) for recorded experiments and results.
 Report images, data tables, and measurement summaries are stored in
 [`reports/res/`](reports/res/).
